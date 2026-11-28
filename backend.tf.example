@@ -1,0 +1,11 @@
+# Optional remote state configuration. Create an S3 bucket first, enable bucket
+# versioning, then copy this file to backend.tf and replace the placeholders.
+terraform {
+  backend "s3" {
+    bucket       = "REPLACE_WITH_VERSIONED_STATE_BUCKET"
+    key          = "ha-three-tier/terraform.tfstate"
+    region       = "REPLACE_WITH_STATE_BUCKET_REGION"
+    encrypt      = true
+    use_lockfile = true
+  }
+}

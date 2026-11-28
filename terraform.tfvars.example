@@ -1,0 +1,8 @@
+# Copy this file to terraform.tfvars and replace the example values.
+aws_region = "REPLACE_WITH_AWS_REGION"
+
+# Optional: supply an ACM certificate ARN to enable HTTPS and redirect HTTP.
+# acm_certificate_arn = "arn:aws:acm:REGION:ACCOUNT_ID:certificate/CERTIFICATE_ID"
+
+# The defaults create two AZs and two app instances. Three AZs are supported.
+# availability_zone_count = 2
