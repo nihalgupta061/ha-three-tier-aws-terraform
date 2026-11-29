@@ -48,7 +48,7 @@ The launch template installs a small Python standard-library HTTP service as a r
 - `/db-status` reads the RDS-managed secret from Secrets Manager and runs `SELECT 1` over TLS with `psql`. It returns `query_ok`, with status 200 or 503, and reuses the result for 15 seconds.
 - `/` returns a small JSON service description.
 
-The `psql` client is installed at boot after the service starts. If the installation fails, `/health` still passes and `/db-status` reports failure; the service journal on the instance shows why.
+The `psql` client is installed at boot after the service starts. If the installation fails, `/health` still passes and `/db-status` reports failure. The service journal on the instance records the failed check, and `/var/log/cloud-init-output.log` shows the installation output.
 
 Replace this sample service with the application you intend to host. The sample uses the master credentials and encrypts the connection without verifying the server certificate (`sslmode=require`). A real application should use its own limited database user and verify the RDS certificate.
 
@@ -116,6 +116,7 @@ None yet. Owner: Nihal Gupta. After deploying, record only what you observe: the
 
 - The default is two AZs to keep the initial demo smaller; set `availability_zone_count = 3` to use three when the selected region has enough AZs.
 - An instance refresh can retry failing replacements for about an hour before it rolls back, and `terraform apply` does not wait for the refresh. Check its status with `aws autoscaling describe-instance-refreshes`.
+- Changing `desired_capacity` after the first apply has no effect. To scale by hand, change `min_capacity` or `max_capacity`; `desired_capacity` must still lie between them.
 - The VPC prefix must be between /16 and /23.
 - Each application AZ gets its own NAT gateway and route. This avoids routing one AZ's egress through another AZ, at additional cost.
 - The sample has HTTP enabled when no certificate is set. Provide an ACM certificate ARN in the same region to enable HTTPS and HTTP redirection.
