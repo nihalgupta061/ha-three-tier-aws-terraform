@@ -260,11 +260,14 @@ resource "aws_autoscaling_group" "application" {
   instance_refresh {
     strategy = "Rolling"
 
+    # Launch replacements first, and return to the previous launch template
+    # version if they do not become healthy.
     preferences {
-      min_healthy_percentage = 50
+      min_healthy_percentage = 100
+      max_healthy_percentage = 200
+      auto_rollback          = true
       instance_warmup        = 180
     }
-
   }
 
   dynamic "tag" {
@@ -285,6 +288,11 @@ resource "aws_autoscaling_group" "application" {
     aws_iam_role_policy_attachment.systems_manager,
     aws_iam_role_policy.read_database_secret,
   ]
+
+  # The scaling policy owns the desired count after creation.
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
 }
 
 resource "aws_autoscaling_policy" "cpu_target_tracking" {
