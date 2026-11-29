@@ -1,22 +1,74 @@
 #!/bin/bash
 set -euo pipefail
 
-dnf install -y python3
 install -d -m 0755 /opt/three-tier
 
 cat > /opt/three-tier/app.py <<'PYTHON'
 import json
 import os
-import socket
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 DB_HOST = os.environ.get("DB_HOST", "")
-DB_PORT = int(os.environ.get("DB_PORT", "5432"))
+DB_PORT = os.environ.get("DB_PORT", "5432")
 DB_NAME = os.environ.get("DB_NAME", "")
+DB_SECRET_ARN = os.environ.get("DB_SECRET_ARN", "")
+
+# /db-status is public, so repeated requests share one recent result.
+CACHE_SECONDS = 15
+_cache_lock = threading.Lock()
+_cache = {"expires": 0.0, "ok": False}
+
+
+def run(command, env=None):
+    return subprocess.run(command, env=env, capture_output=True, text=True, check=True, timeout=5).stdout
+
+
+def query_database():
+    """Run SELECT 1 over TLS with the credentials that RDS keeps in Secrets Manager."""
+    try:
+        secret = json.loads(run([
+            "aws", "secretsmanager", "get-secret-value",
+            "--secret-id", DB_SECRET_ARN,
+            "--region", DB_SECRET_ARN.split(":")[3],
+            "--query", "SecretString",
+            "--output", "text",
+        ]))
+        # The password goes in the environment, never on the command line.
+        environment = dict(
+            os.environ,
+            PGHOST=DB_HOST,
+            PGPORT=DB_PORT,
+            PGDATABASE=DB_NAME,
+            PGUSER=secret["username"],
+            PGPASSWORD=secret["password"],
+            PGSSLMODE="require",
+            PGCONNECT_TIMEOUT="3",
+        )
+        result = run(["psql", "--no-psqlrc", "--tuples-only", "--no-align", "--command", "SELECT 1"], environment)
+        return result.strip() == "1"
+    except subprocess.CalledProcessError as error:
+        print("database check failed: %s" % error.stderr.strip(), flush=True)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError) as error:
+        print("database check failed: %s" % type(error).__name__, flush=True)
+    return False
+
+
+def database_ok():
+    with _cache_lock:
+        if time.monotonic() >= _cache["expires"]:
+            _cache["ok"] = query_database()
+            _cache["expires"] = time.monotonic() + CACHE_SECONDS
+        return _cache["ok"]
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Close connections that send nothing, so idle clients cannot pile up.
+    timeout = 10
+
     def do_GET(self):
         path = urlparse(self.path).path
 
@@ -25,17 +77,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/db-status":
-            reachable = False
-            if DB_HOST:
-                try:
-                    with socket.create_connection((DB_HOST, DB_PORT), timeout=2):
-                        reachable = True
-                except OSError:
-                    pass
-
-            self._respond(200 if reachable else 503, {
+            ok = database_ok()
+            self._respond(200 if ok else 503, {
                 "database": DB_NAME,
-                "tcp_reachable": reachable,
+                "query_ok": ok,
             })
             return
 
@@ -61,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         print("%s - %s" % (self.address_string(), format_string % args), flush=True)
 
 
-HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 PYTHON
 
 cat > /etc/systemd/system/three-tier-app.service <<'UNIT'
@@ -77,6 +122,9 @@ Group=ec2-user
 Environment=DB_HOST=${database_host}
 Environment=DB_PORT=${database_port}
 Environment=DB_NAME=${database_name}
+Environment=DB_SECRET_ARN=${database_secret_arn}
+# psql and the AWS CLI look in HOME, which ProtectHome hides.
+Environment=HOME=/tmp
 ExecStart=/usr/bin/python3 /opt/three-tier/app.py
 Restart=on-failure
 RestartSec=5
@@ -91,3 +139,10 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now three-tier-app.service
+
+# The database client is installed after the service starts and may fail
+# without affecting /health. Until it is present, /db-status reports failure.
+for _ in 1 2 3 4 5; do
+  dnf install -y postgresql16 && break
+  sleep 15
+done

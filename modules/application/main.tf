@@ -52,6 +52,20 @@ resource "aws_iam_role_policy_attachment" "systems_manager" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+data "aws_iam_policy_document" "read_database_secret" {
+  statement {
+    sid       = "ReadDatabaseSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.database_secret_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "read_database_secret" {
+  name   = "read-database-secret"
+  role   = aws_iam_role.application.id
+  policy = data.aws_iam_policy_document.read_database_secret.json
+}
+
 resource "aws_iam_instance_profile" "application" {
   name_prefix = "${var.name}-app-"
   role        = aws_iam_role.application.name
@@ -180,9 +194,10 @@ resource "aws_launch_template" "application" {
   }
 
   user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
-    database_host = var.database_host
-    database_port = var.database_port
-    database_name = var.database_name
+    database_host       = var.database_host
+    database_port       = var.database_port
+    database_name       = var.database_name
+    database_secret_arn = var.database_secret_arn
   }))
 
   tag_specifications {
@@ -268,6 +283,7 @@ resource "aws_autoscaling_group" "application" {
   depends_on = [
     terraform_data.capacity_guard,
     aws_iam_role_policy_attachment.systems_manager,
+    aws_iam_role_policy.read_database_secret,
   ]
 }
 
