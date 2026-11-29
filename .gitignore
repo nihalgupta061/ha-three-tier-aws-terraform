@@ -11,3 +11,5 @@ terraform.tfvars.json
 backend.tf
 *.pem
 *.key
+__pycache__/
+.pytest_cache/
