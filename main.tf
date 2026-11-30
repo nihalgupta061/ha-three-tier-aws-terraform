@@ -48,6 +48,7 @@ module "application" {
   database_host                   = module.database.address
   database_port                   = module.database.port
   database_name                   = var.database_name
+  database_secret_arn             = module.database.master_secret_arn
   acm_certificate_arn             = var.acm_certificate_arn
   tags                            = local.common_tags
 }

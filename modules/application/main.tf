@@ -52,6 +52,20 @@ resource "aws_iam_role_policy_attachment" "systems_manager" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+data "aws_iam_policy_document" "read_database_secret" {
+  statement {
+    sid       = "ReadDatabaseSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.database_secret_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "read_database_secret" {
+  name   = "read-database-secret"
+  role   = aws_iam_role.application.id
+  policy = data.aws_iam_policy_document.read_database_secret.json
+}
+
 resource "aws_iam_instance_profile" "application" {
   name_prefix = "${var.name}-app-"
   role        = aws_iam_role.application.name
@@ -180,9 +194,10 @@ resource "aws_launch_template" "application" {
   }
 
   user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
-    database_host = var.database_host
-    database_port = var.database_port
-    database_name = var.database_name
+    database_host       = var.database_host
+    database_port       = var.database_port
+    database_name       = var.database_name
+    database_secret_arn = var.database_secret_arn
   }))
 
   tag_specifications {
@@ -245,11 +260,14 @@ resource "aws_autoscaling_group" "application" {
   instance_refresh {
     strategy = "Rolling"
 
+    # Launch replacements first, and return to the previous launch template
+    # version if they do not become healthy.
     preferences {
-      min_healthy_percentage = 50
+      min_healthy_percentage = 100
+      max_healthy_percentage = 200
+      auto_rollback          = true
       instance_warmup        = 180
     }
-
   }
 
   dynamic "tag" {
@@ -268,7 +286,13 @@ resource "aws_autoscaling_group" "application" {
   depends_on = [
     terraform_data.capacity_guard,
     aws_iam_role_policy_attachment.systems_manager,
+    aws_iam_role_policy.read_database_secret,
   ]
+
+  # The scaling policy owns the desired count after creation.
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
 }
 
 resource "aws_autoscaling_policy" "cpu_target_tracking" {

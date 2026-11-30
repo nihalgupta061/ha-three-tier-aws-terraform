@@ -230,9 +230,11 @@ resource "aws_vpc_security_group_ingress_rule" "load_balancer_https" {
   ip_protocol       = "tcp"
 }
 
-resource "aws_vpc_security_group_egress_rule" "load_balancer_all" {
-  security_group_id = aws_security_group.load_balancer.id
-  description       = "Allow response and target traffic."
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
+resource "aws_vpc_security_group_egress_rule" "load_balancer_to_application" {
+  security_group_id            = aws_security_group.load_balancer.id
+  referenced_security_group_id = aws_security_group.application.id
+  description                  = "Forwarded requests and health checks to application instances."
+  from_port                    = 8080
+  to_port                      = 8080
+  ip_protocol                  = "tcp"
 }

@@ -63,6 +63,11 @@ variable "database_name" {
   type        = string
 }
 
+variable "database_secret_arn" {
+  description = "Secrets Manager ARN of the RDS-managed credentials the sample application may read."
+  type        = string
+}
+
 variable "acm_certificate_arn" {
   description = "Optional ACM certificate ARN for HTTPS."
   type        = string
