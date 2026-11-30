@@ -246,7 +246,7 @@ resource "aws_autoscaling_group" "application" {
   max_size                  = var.max_capacity
   vpc_zone_identifier       = var.private_subnet_ids
   target_group_arns         = [aws_lb_target_group.application.arn]
-  health_check_type         = "EC2"
+  health_check_type         = "ELB"
   health_check_grace_period = 300
   default_instance_warmup   = 180
   capacity_rebalance        = true
@@ -265,7 +265,7 @@ resource "aws_autoscaling_group" "application" {
     preferences {
       min_healthy_percentage = 100
       max_healthy_percentage = 200
-      auto_rollback          = false
+      auto_rollback          = true
       instance_warmup        = 180
     }
   }
