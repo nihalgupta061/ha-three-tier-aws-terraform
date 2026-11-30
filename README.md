@@ -4,6 +4,24 @@ Terraform reference project for a highly available three-tier architecture on AW
 
 > **Deployment status:** Not deployed. This code has not been applied to an AWS account, so there is no deployment evidence yet.
 
+## See the claims checked
+
+No AWS account is needed:
+
+```bash
+terraform init -backend=false
+terraform test
+```
+
+| Claim | What `terraform test` checks |
+| --- | --- |
+| Multi-AZ VPC | Public, application and database subnets in two zones; each application subnet uses the NAT gateway in its own zone |
+| Application Load Balancer | Public, across both public subnets; HTTPS redirect when a certificate is set |
+| Auto Scaling EC2 instances | At least two, in private subnets without public addresses, replaced on load balancer health, with release rollback |
+| Private RDS database | Multi-AZ, encrypted, not public, no outbound route, reachable only from the application tier |
+
+The AWS provider is mocked, so this shows what the configuration asks for. It does not show how AWS behaves; see [Deployment evidence](#deployment-evidence).
+
 ## Architecture
 
 ```mermaid
@@ -106,7 +124,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests run the application from the user-data template with stand-ins for the AWS CLI and `psql`, and check the VPC size rule. They need Bash; on Windows, run them in WSL. The GitHub Actions workflow also runs `shellcheck`, `terraform fmt -check` and `terraform validate`. None of this creates AWS resources.
+The tests run the application from the user-data template with stand-ins for the AWS CLI and `psql`, and check the VPC size rule. They need Bash; on Windows, run them in WSL. The GitHub Actions workflow also runs `shellcheck`, `terraform fmt -check` and `terraform validate`. `terraform test` runs the architecture checks in `tests/architecture.tftest.hcl`. None of this creates AWS resources.
 
 ## Deployment evidence
 
