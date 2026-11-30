@@ -66,7 +66,7 @@ resource "aws_subnet" "application" {
   vpc_id                  = aws_vpc.this.id
   availability_zone       = each.key
   cidr_block              = cidrsubnet(var.vpc_cidr, 4, each.value + 4)
-  map_public_ip_on_launch = false
+  map_public_ip_on_launch = true
 
   tags = merge(var.tags, {
     Name = "${var.name}-app-${each.key}"
@@ -155,6 +155,11 @@ resource "aws_route_table_association" "application" {
 
 resource "aws_route_table" "database" {
   vpc_id = aws_vpc.this.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = values(aws_nat_gateway.this)[0].id
+  }
 
   tags = merge(var.tags, {
     Name = "${var.name}-database-isolated"
