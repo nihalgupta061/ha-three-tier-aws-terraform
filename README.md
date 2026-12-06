@@ -56,7 +56,7 @@ The ALB is internet-facing. EC2 instances have no public IPs and accept port 808
 | Web | Application Load Balancer, target group, HTTP listener | Optional ACM certificate enables HTTPS and redirects HTTP to HTTPS. |
 | Application | Amazon Linux 2023 EC2 launch template, Auto Scaling group, CPU target tracking | Two instances by default, spread across private subnets, with ELB health checks. A rolling instance refresh launches replacements first and rolls back if they fail. The scaling policy owns the desired count after creation. |
 | Database | Encrypted PostgreSQL RDS, subnet group, security group, backups | Multi-AZ, private, 7-day backups, storage autoscaling, and deletion protection by default. Master password is managed by RDS in Secrets Manager. |
-| Operations | EC2 instance role, IAM instance profile, Systems Manager | The instance role can read only the database secret, besides Systems Manager access. No SSH key or inbound SSH rule is created. Use SSM Session Manager when account prerequisites are met. |
+| Operations | EC2 instance role, IAM instance profile, Systems Manager | The instance role can read only the database secret, besides Systems Manager access. No SSH key or inbound SSH rule is created. Instances require IMDSv2 and encrypt their root volume. Use SSM Session Manager when account prerequisites are met. |
 
 ## Application endpoints
 
@@ -124,7 +124,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests run the application from the user-data template with stand-ins for the AWS CLI and `psql`, and check the VPC size rule. They need Bash; on Windows, run them in WSL. The GitHub Actions workflow also runs `shellcheck`, `terraform fmt -check` and `terraform validate`. `terraform test` runs the architecture checks in `tests/architecture.tftest.hcl`. None of this creates AWS resources.
+The tests run the application from the user-data template with stand-ins for the AWS CLI and `psql`, and check the VPC size rule. `tests/test_readme_claims.py` reads the Terraform files and fails if `main.tf` plugs a tier into the wrong subnets or security group, if a security group or the instance role allows more than this README says, or if the backup, rollout or default settings change; `terraform test` cannot see these because it tries each module alone and mocks the IAM policy. They need Bash; on Windows, run them in WSL. The GitHub Actions workflow also runs `shellcheck`, `terraform fmt -check` and `terraform validate`. `terraform test` runs the architecture checks in `tests/architecture.tftest.hcl`. None of this creates AWS resources.
 
 ## Deployment evidence
 
