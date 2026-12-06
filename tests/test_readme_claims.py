@@ -9,11 +9,11 @@ together.
 
 from terraform_data import terraform
 
-ROOT = terraform("main.tf")
-VARIABLES = terraform("variables.tf").variables
-NETWORK = terraform("modules/network/main.tf")
-DATABASE = terraform("modules/database/main.tf")
-APPLICATION = terraform("modules/application/main.tf")
+ROOT = terraform(".")
+VARIABLES = ROOT.variables
+NETWORK = terraform("modules/network")
+DATABASE = terraform("modules/database")
+APPLICATION = terraform("modules/application")
 
 MODULES = ROOT.modules
 APP_SG = "${aws_security_group.application.id}"
@@ -56,6 +56,23 @@ def test_the_instances_read_the_secret_of_the_database_that_is_built():
 
     assert application["database_secret_arn"] == "${module.database.master_secret_arn}"
     assert application["database_host"] == "${module.database.address}"
+
+
+def test_the_module_outputs_main_tf_plugs_in_return_what_their_names_say():
+    def value(module, name):
+        return module.outputs[name]["value"]
+
+    def subnets(tier):
+        return f"${{[for zone in sort(keys(aws_subnet.{tier})) : aws_subnet.{tier}[zone].id]}}"
+
+    assert value(NETWORK, "public_subnet_ids") == subnets("public")
+    assert value(NETWORK, "application_subnet_ids") == subnets("application")
+    assert value(NETWORK, "database_subnet_ids") == subnets("database")
+    assert value(NETWORK, "vpc_id") == "${aws_vpc.this.id}"
+    assert value(NETWORK, "application_security_group_id") == "${aws_security_group.application.id}"
+    assert value(NETWORK, "load_balancer_security_group_id") == "${aws_security_group.load_balancer.id}"
+    assert value(DATABASE, "address") == "${aws_db_instance.this.address}"
+    assert value(DATABASE, "master_secret_arn") == "${aws_db_instance.this.master_user_secret[0].secret_arn}"
 
 
 def test_the_modules_use_the_zone_count_and_settings_the_variables_choose():
@@ -169,6 +186,8 @@ def test_besides_systems_manager_the_instance_role_can_only_read_the_database_se
     assert statement["resources"] == ["${var.database_secret_arn}"]
     assert "condition" not in statement and statement.get("effect", "Allow") == "Allow"
     assert "aws_iam_policy" not in APPLICATION.resources and "aws_iam_user" not in APPLICATION.resources
+    # A document that merges another one (source_ or override_policy_documents) could add permissions unseen.
+    assert all(set(body) == {"statement"} for body in APPLICATION.data["aws_iam_policy_document"].values())
 
 
 def test_instances_require_imdsv2_and_encrypt_their_disk():
