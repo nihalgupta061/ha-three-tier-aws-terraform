@@ -17,6 +17,12 @@ variable "project_name" {
     condition     = can(regex("^[a-z][a-z0-9-]{1,24}$", var.project_name))
     error_message = "project_name must start with a lowercase letter and contain only lowercase letters, digits, and hyphens (2-25 characters)."
   }
+
+  # The database identifier is "<project_name>-db", and RDS rejects two hyphens in a row.
+  validation {
+    condition     = !endswith(var.project_name, "-") && !strcontains(var.project_name, "--")
+    error_message = "project_name cannot end with a hyphen or contain two in a row, because RDS rejects the database name built from it."
+  }
 }
 
 variable "environment" {
