@@ -52,7 +52,7 @@ resource "aws_subnet" "public" {
   vpc_id                  = aws_vpc.this.id
   availability_zone       = each.key
   cidr_block              = cidrsubnet(var.vpc_cidr, 4, each.value)
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false # Only the ALB and NAT gateways live here; both get addresses of their own.
 
   tags = merge(var.tags, {
     Name = "${var.name}-public-${each.key}"

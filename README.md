@@ -1,28 +1,8 @@
 # Highly Available Three-Tier AWS Infrastructure
 
-Terraform reference project for a highly available three-tier architecture on AWS. It creates a multi-AZ VPC, a public Application Load Balancer, private Auto Scaling application instances, and a private Multi-AZ PostgreSQL database.
+[![ci](https://github.com/nihalgupta061/ha-three-tier-aws-terraform/actions/workflows/ci.yml/badge.svg)](https://github.com/nihalgupta061/ha-three-tier-aws-terraform/actions/workflows/ci.yml)
 
-> **Deployment status:** Not deployed. This code has not been applied to an AWS account, so there is no deployment evidence yet.
-
-## See the claims checked
-
-No AWS account is needed:
-
-```bash
-terraform init -backend=false
-terraform test
-```
-
-| Claim | What `terraform test` checks |
-| --- | --- |
-| Multi-AZ VPC | Public, application and database subnets in two zones; each application subnet uses the NAT gateway in its own zone |
-| Application Load Balancer | Public, across both public subnets; HTTPS redirect when a certificate is set |
-| Auto Scaling EC2 instances | At least two, in private subnets without public addresses, replaced on load balancer health, with release rollback |
-| Private RDS database | Multi-AZ, encrypted, not public, no outbound route, reachable only from the application tier |
-
-The AWS provider is mocked, so this shows what the configuration asks for. It does not show how AWS behaves; see [Deployment evidence](#deployment-evidence).
-
-## Architecture
+Terraform for a web stack that survives the loss of an Availability Zone: a multi-AZ VPC, a public Application Load Balancer, private Auto Scaling EC2 instances and a private Multi-AZ PostgreSQL database.
 
 ```mermaid
 flowchart TB
@@ -46,7 +26,38 @@ flowchart TB
     ASG -->|Packages, SSM and Secrets Manager| NAT2
 ```
 
-The ALB is internet-facing. EC2 instances have no public IPs and accept port 8080 only from the ALB security group. The ALB can send traffic only to port 8080 on the application instances. RDS is not publicly accessible, has no internet route, accepts PostgreSQL traffic only from the application security group, and has no egress rules. Application subnets use an AZ-local NAT gateway to reach package repositories, Systems Manager and Secrets Manager.
+> **Deployment status:** Not deployed. This code has not been applied to an AWS account, so there is no deployment evidence yet.
+
+## See the claims checked without an AWS account
+
+```bash
+terraform init -backend=false
+terraform test
+```
+
+| Claim | What `terraform test` checks |
+| --- | --- |
+| Multi-AZ VPC | Public, application and database subnets in two zones; each application subnet uses the NAT gateway in its own zone |
+| Application Load Balancer | Public, across both public subnets; HTTPS redirect when a certificate is set |
+| Auto Scaling EC2 instances | At least two, in private subnets without public addresses, replaced on load balancer health, with release rollback |
+| Private RDS database | Multi-AZ, encrypted, not public, no outbound route, reachable only from the application tier |
+
+The AWS provider is mocked, so this shows what the configuration asks for, not how AWS behaves.
+
+## Design decisions
+
+| Decision | Why |
+| --- | --- |
+| A NAT gateway in every zone | Losing one zone does not cut outbound access for the other. Costs more than a single NAT. |
+| Database subnets have no default route, and the database group has no egress rule | The database cannot reach the internet. |
+| Between tiers, security groups refer to each other, not to IP ranges | Inside the VPC, the only inbound paths are ALB to app on 8080 and app to database on 5432. |
+| No SSH and no key pair; Systems Manager for access | No port 22 to attack. IMDSv2 is required and disks are encrypted. |
+| ELB health checks on the Auto Scaling group | An instance whose application fails is replaced, not only one that powers off. |
+| Rolling instance refresh with automatic rollback | Replacements start before old instances stop. |
+| `/health` does not query the database | A database failover does not make the group replace healthy web servers. |
+| RDS keeps the password in Secrets Manager | No database password in Terraform variables, state or user data. |
+
+Defaults to two zones; set `availability_zone_count = 3` for three.
 
 ## Components
 
@@ -117,6 +128,36 @@ The default configuration creates two NAT gateways, a public ALB, two EC2 instan
 
 RDS deletion protection is enabled. Before teardown, set `database_deletion_protection = false` in `terraform.tfvars` and apply that change. To retain a final snapshot, also set `database_skip_final_snapshot = false` and choose a unique `database_final_snapshot_identifier`, then apply and destroy using those same variable values. To discard the database, leave final snapshot skipping enabled. Confirm backups and state retention before destroying resources.
 
+## Prove it on real AWS
+
+This costs money for as long as the stack exists. Deploy, record what you see, then destroy.
+
+```bash
+terraform apply
+url=$(terraform output -raw application_url)
+curl "$url/db-status"          # expect "query_ok": true
+
+# Replace a failed instance: terminate one, then watch the group launch another.
+aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names ha-three-tier-app \
+  --query "AutoScalingGroups[0].Instances[].[InstanceId,AvailabilityZone,HealthStatus]" --output table
+aws ec2 terminate-instances --instance-ids <INSTANCE_ID>
+
+# Fail the database over to its standby, then check /db-status again.
+aws rds reboot-db-instance --db-instance-identifier ha-three-tier-db --force-failover
+```
+
+Change the names if you set `project_name`, and pass `--region` if your CLI default differs. Add the region, date, outputs and cost to this README only after you have seen them.
+
+## Limits
+
+- Terraform state is local until you configure `backend.tf.example`. State describes your infrastructure, so do not commit it.
+- The VPC prefix must be between /16 and /23.
+- HTTP unless you provide an ACM certificate; no custom domain or DNS record is created.
+- The sample app uses the master database credentials and `sslmode=require` without verifying the server certificate. A real application needs its own limited user and certificate verification.
+- A failing release can retry for about an hour before it rolls back, and `terraform apply` does not wait. Check `aws autoscaling describe-instance-refreshes`.
+- After the first apply, change `min_capacity` or `max_capacity` to scale by hand; `desired_capacity` is ignored.
+- No load test, failover exercise, cost measurement or live monitoring has been done.
+
 ## Tests
 
 ```bash
@@ -125,18 +166,3 @@ python -m pytest -q
 ```
 
 The tests run the application from the user-data template with stand-ins for the AWS CLI and `psql`, and check the VPC size rule. `tests/test_readme_claims.py` reads the Terraform files and fails if `main.tf` plugs a tier into the wrong subnets or security group, if a security group or the instance role allows more than this README says, or if the backup, rollout or default settings change; `terraform test` cannot see these because it tries each module alone and mocks the IAM policy. They need Bash; on Windows, run them in WSL. The GitHub Actions workflow also runs `shellcheck`, `terraform fmt -check` and `terraform validate`. `terraform test` runs the architecture checks in `tests/architecture.tftest.hcl`. None of this creates AWS resources.
-
-## Deployment evidence
-
-None yet. Owner: Nihal Gupta. After deploying, record only what you observe: the region and date, the `/db-status` response, the Auto Scaling group replacing an instance you terminate, the effect of an RDS failover (`aws rds reboot-db-instance --force-failover`), and the cost.
-
-## Design decisions and limits
-
-- The default is two AZs to keep the initial demo smaller; set `availability_zone_count = 3` to use three when the selected region has enough AZs.
-- An instance refresh can retry failing replacements for about an hour before it rolls back, and `terraform apply` does not wait for the refresh. Check its status with `aws autoscaling describe-instance-refreshes`.
-- Changing `desired_capacity` after the first apply has no effect. To scale by hand, change `min_capacity` or `max_capacity`; `desired_capacity` must still lie between them.
-- The VPC prefix must be between /16 and /23.
-- Each application AZ gets its own NAT gateway and route. This avoids routing one AZ's egress through another AZ, at additional cost.
-- The sample has HTTP enabled when no certificate is set. Provide an ACM certificate ARN in the same region to enable HTTPS and HTTP redirection.
-- Terraform's local backend is the default until `backend.tf.example` is configured. Local state contains infrastructure metadata and must not be committed. The S3 bucket is intentionally not created by this stack because it must exist before backend initialization.
-- No AWS deployment, failover exercise, load test, cost measurement, or live monitoring result is claimed here.

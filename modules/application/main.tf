@@ -97,6 +97,9 @@ resource "aws_lb_target_group" "application" {
   target_type = "instance"
   vpc_id      = var.vpc_id
 
+  # Requests are short. The 300-second default would slow every rolling release.
+  deregistration_delay = 30
+
   health_check {
     enabled             = true
     path                = "/health"

@@ -79,6 +79,17 @@ run "whole_stack_applies_with_default_settings" {
   }
 }
 
+run "a_name_that_rds_would_reject_is_refused" {
+  command = plan
+
+  variables {
+    aws_region   = "us-east-1"
+    project_name = "demo-"
+  }
+
+  expect_failures = [var.project_name]
+}
+
 run "a_single_availability_zone_is_rejected" {
   command = plan
 
@@ -115,10 +126,10 @@ run "network_is_multi_az_with_private_application_and_database_tiers" {
 
   assert {
     condition = alltrue([
-      for subnet in concat(values(aws_subnet.application), values(aws_subnet.database)) :
+      for subnet in concat(values(aws_subnet.public), values(aws_subnet.application), values(aws_subnet.database)) :
       subnet.map_public_ip_on_launch == false
     ])
-    error_message = "Application and database subnets must not assign public addresses."
+    error_message = "No subnet should assign public addresses on launch."
   }
 
   assert {
