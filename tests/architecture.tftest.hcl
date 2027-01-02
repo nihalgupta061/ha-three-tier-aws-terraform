@@ -90,6 +90,18 @@ run "a_name_that_rds_would_reject_is_refused" {
   expect_failures = [var.project_name]
 }
 
+run "a_single_instance_is_rejected" {
+  command = plan
+
+  variables {
+    aws_region       = "us-east-1"
+    min_capacity     = 1
+    desired_capacity = 1
+  }
+
+  expect_failures = [var.min_capacity]
+}
+
 run "a_single_availability_zone_is_rejected" {
   command = plan
 

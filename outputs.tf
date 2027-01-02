@@ -1,5 +1,5 @@
 output "application_url" {
-  description = "Public URL for the application load balancer."
+  description = "Public URL for the application load balancer. With a certificate, use your own domain instead: this name will not match it."
   value       = module.application.url
 }
 
