@@ -63,6 +63,11 @@ variable "min_capacity" {
   description = "Minimum number of application instances."
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.min_capacity >= 2
+    error_message = "min_capacity must be at least 2, so that losing one instance or one Availability Zone does not take the application down."
+  }
 }
 
 variable "desired_capacity" {

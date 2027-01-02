@@ -39,7 +39,7 @@ terraform test
 | --- | --- |
 | Multi-AZ VPC | Public, application and database subnets in two zones; each application subnet uses the NAT gateway in its own zone |
 | Application Load Balancer | Public, across both public subnets; HTTPS redirect when a certificate is set |
-| Auto Scaling EC2 instances | At least two, in private subnets without public addresses, replaced on load balancer health, with release rollback |
+| Auto Scaling EC2 instances | At least two (a lower minimum is refused), in private subnets without public addresses, replaced on load balancer health, with release rollback |
 | Private RDS database | Multi-AZ, encrypted, not public, no outbound route, reachable only from the application tier |
 
 The AWS provider is mocked, so this shows what the configuration asks for, not how AWS behaves.
@@ -120,7 +120,7 @@ Replace this sample service with the application you intend to host. The sample 
    terraform apply
    ```
 
-The ALB URL is printed as `application_url` after apply. Without an ACM certificate, the example uses HTTP. For shared use, configure remote state first: copy `backend.tf.example` to `backend.tf`, fill in a versioned S3 state bucket, then run `terraform init`. The S3 backend example enables native state locking. Keep the bucket separate from this stack and restrict access to the Terraform operators.
+The ALB URL is printed as `application_url` after apply. Without an ACM certificate, the example uses HTTP. With one, point a DNS record for your domain at `load_balancer_dns_name` and use `https://your-domain`; the certificate does not cover the load balancer's own name. For shared use, configure remote state first: copy `backend.tf.example` to `backend.tf`, fill in a versioned S3 state bucket, then run `terraform init`. The S3 backend example enables native state locking. Keep the bucket separate from this stack and restrict access to the Terraform operators.
 
 ## Cost and teardown
 
